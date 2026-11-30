@@ -30,3 +30,20 @@ test('memory-gate rejects unsafe URLs and stands down when no safe launcher exis
     'https://hub.example.com/c?next=https%3A%2F%2Fhermes.local%2Fchat#frag',
   );
 });
+
+test('requestAbsoluteUrl strips dashboard auth query params while preserving non-auth params and clean URLs', () => {
+  assert.equal(
+    requestAbsoluteUrl({
+      headers: { host: 'hermes.local', 'x-forwarded-proto': 'https' },
+      url: '/?token=secret&ci_auth=tag&view=chat',
+    }),
+    'https://hermes.local/?view=chat',
+  );
+  assert.equal(
+    requestAbsoluteUrl({
+      headers: { host: 'hermes.local', 'x-forwarded-proto': 'https' },
+      url: '/chat?q=a%20b',
+    }),
+    'https://hermes.local/chat?q=a%20b',
+  );
+});
