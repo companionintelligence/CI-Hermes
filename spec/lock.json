@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "specs": {
+    "spec/index.md": {
+      "@document": "1fef45f0583420a985d6fa65fcbae7ad936a0f2fa77748d1d0798e3fc179b679"
+    },
+    "spec/memory/index.md": {
+      "@document": "62b8520572a61c8d8551e7283ac2e25c10ad96ae9395631ff1dc6ea2621f1f4b",
+      "## Story: Safe connect gate routing": "b4020c95a7b78196bab22225201f748eac57f4f8d5f66009937e31940c18cf78",
+      "Story: Safe connect gate routing / Blocking gate renders only for unconfigured state with a safe launcher": {
+        "prose": "81840755e6ad79ce21a42795fcfc6a6738244c23841526cee0ab61733f6f7467",
+        "quint": "26d4396e6ea2871c4413a6716d12a527d929b18d272037103705890bbfb7665e"
+      }
+    }
+  },
+  "contracts": {},
+  "unproved": {}
+}

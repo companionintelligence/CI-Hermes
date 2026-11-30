@@ -1,0 +1,25 @@
+#:schema https://raw.githubusercontent.com/companionintelligence/CI-Agent-Sync/main/integrations/verification/specs.schema.json
+version = 1
+repo = "CI-Hermes"
+
+[[spec]]
+id = "memory-connect-gate"
+title = "Memory connect gate: safe HTTP/HTTPS launcher selection and Hub return URL sanitization"
+kind = "invariant"
+tool = "other"
+status = "checked"
+gate = "advisory"
+artefacts = [
+  "spec/memory/index.md",
+  "memory-gate.cjs",
+  "test/memoryGateSpec.test.mjs",
+]
+covers = [
+  "memory-gate.cjs",
+  "server.cjs",
+]
+docs = ["README.md"]
+requires = ["node"]
+check = ["node", "--test", "test/memoryGateSpec.test.mjs"]
+target = "W10"
+notes = "Literate Quint model in spec/memory/index.md plus executable Node tests over memory-gate.cjs."
