@@ -23,3 +23,339 @@ requires = ["node"]
 check = ["node", "--test", "test/memoryGateSpec.test.mjs"]
 target = "W10"
 notes = "Literate Quint model in spec/memory/index.md plus executable Node tests over memory-gate.cjs."
+
+[[spec]]
+id = "terminal-socket-auth"
+title = "Terminal socket opens only with the setup token or an allowed same-origin request"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["server.cjs", "terminal.html"]
+notes = "Model the upgrade decision as a pure function of path, token, Origin, Host, forwarded headers, APP_SEED, the public origins and the fallback flag, and check that the terminal path opens only on an equal non-empty token or on a same-origin request with the flag on. The terminal socket is a shell on the appliance."
+
+[[spec]]
+id = "setup-token-confinement"
+title = "Only the terminal page carries the setup token"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = [
+  "server.cjs",
+  "terminal.html",
+  "memory-gate.cjs",
+  "telemetry/scrub.cjs",
+]
+notes = "Plant a token of 12 or more characters, drive every wrapper route against a stub dashboard and a stub Hub, and check that the token shows up only in the /terminal body, never in other responses, console lines, Hub requests or scrubbed error events. The token opens the terminal."
+
+[[spec]]
+id = "config-yaml-writers-serialize"
+title = "The app's writers take turns on config.yaml"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = [
+  "reconcile-hub-config.py",
+  "bootstrap-ci-context.sh",
+  "configure-ci-server.py",
+  "bootstrap-from-hub.sh",
+  "configure-hub-mcp.py",
+]
+notes = "Model the reconciler, the bootstrap config step and the ci_server and Hub MCP setup in both containers, with lock, read, temp write, rename and the lock wait, and check that each write leaves a complete file and that no committed change is lost. Both containers edit one config.yaml when they start."
+
+[[spec]]
+id = "telemetry-scrub-redaction"
+title = "Error reports leave the appliance only after scrubbing"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["telemetry/scrub.cjs", "telemetry/index.cjs"]
+notes = "Generate events seeded with registered secrets of 12 or more characters, labelled and bare provider keys, home paths, cookies, bodies, query strings, credential-named fields and terminal-frame echoes, and check that none survive, that a throwing scrubber sends nothing and that the excluded integrations stay off. Error reports go to an outside service."
+
+[[spec]]
+id = "memory-ingestion-scope"
+title = "Conversation text goes to Companion Memory only under its flags, and turns are cut to size"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["ci-context/plugins/companionintelligence/__init__.py"]
+notes = "Generate agent contexts, CI_MEMORY_* flags, roles, lengths and actions, and check that turn, session-end and pre-compress writes need a context other than subagent, cron or flush plus CI_MEMORY_TURN_ENABLED and carry only user and assistant text cut to 4000 characters, that mirrors and delegation notes need the same context and their own flags, and that recall queries need CI_MEMORY_RECALL_ENABLED. This decides what conversation text leaves the agent."
+
+[[spec]]
+id = "memory-auto-activation-consent"
+title = "The memory provider is switched on only with credentials and never replaces another provider"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["bootstrap-ci-context.sh"]
+notes = "Truth-table the start step over the two credentials, CI_SERVER_ENABLED, memory.provider and the plugins lists, and check that the provider is selected only with both credentials and CI_SERVER_ENABLED not false, never in place of another provider and never after the owner turned memory off. Selecting it decides whether conversation text goes to Companion Memory at all."
+
+[[spec]]
+id = "hub-config-ownership"
+title = "Hub settings follow the Hub only until someone else changes them"
+kind = "state-machine"
+tool = "quint"
+status = "planned"
+covers = ["reconcile-hub-config.py"]
+notes = "Model each recorded key as unmanaged, managed or changed elsewhere under handouts, hand edits, dashboard rewrites and legacy adoption, together with the provider relabel, the rule for providers outside the Hub's set and the window keys that follow every handout. The reconciler runs on every start and decides whether the owner's edits survive."
+
+[[spec]]
+id = "cloud-handout-keeps-local-endpoint"
+title = "A cloud handout never replaces a Hub-written local endpoint"
+kind = "invariant"
+tool = "quint"
+status = "planned"
+covers = [
+  "reconcile-hub-config.py",
+  "bootstrap-from-hub.sh",
+  "hub-env.sh",
+  "hub-env.cjs",
+]
+notes = "Model local handouts, cloud handouts and hand edits against the ownership record, and check that while a recorded local endpoint is in place a cloud handout leaves config.yaml and the endpoint in use unchanged, and that the reconciler never writes the HERMES_OPENAI_* cloud endpoint or key into config.yaml. The endpoint in use decides whether conversations go to a paid provider."
+
+[[spec]]
+id = "terminal-session-lifecycle"
+title = "One terminal session follows the newest tab and outlives short disconnects"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = ["server.cjs", "terminal.html"]
+notes = "Model the active socket, the open sockets, the PTY and the cleanup timer under connect, input, resize, close, timer, PTY exit and SIGTERM, and check that only the newest socket feeds the PTY and that the wrapper ends the PTY only after the grace period with no client, or on SIGTERM. The shell holds the user's running agent session."
+
+[[spec]]
+id = "mcp-credential-blocks"
+title = "MCP server blocks the app wrote carry current credentials and go away when they are withdrawn"
+kind = "state-machine"
+tool = "quint"
+status = "planned"
+covers = ["configure-ci-server.py", "configure-hub-mcp.py"]
+notes = "Model each MCP block as absent, app-written or hand-written under credential changes, withdrawals and owner edits, and check that a block the app wrote matches the credentials while they are set, that a hand-written block is never changed or removed, that a withdrawal removes exactly the blocks the app wrote, and that the record holds a hash, never the key. These blocks carry the keys the agent uses."
+
+[[spec]]
+id = "hub-cloud-provider-entries"
+title = "Hub cloud keys keep four model-picker entries current and leave hand-written ones alone"
+kind = "state-machine"
+tool = "property"
+status = "planned"
+covers = ["bootstrap-ci-context.sh"]
+notes = "Generate config files with app-written and hand-written entries under the four ids, block or inline providers sections and comments, paired with CI_CLOUD_* keys from the handout file and the environment, and check that each of the four ids has an entry while its key is present, that an app-written entry goes away when its key does, that a hand-written entry is never changed or removed, that outside the four entries the cloud step only adds or opens the providers header and that a second run writes nothing. These entries decide which cloud providers the model picker offers."
+
+[[spec]]
+id = "intent-tool-approval-reporting"
+title = "Intent tools flag owner approval and report queued calls as waiting"
+kind = "agent-step"
+tool = "property"
+status = "planned"
+covers = [
+  "ci-context/plugins/companionintelligence/intent_catalog.py",
+  "ci-context/plugins/companionintelligence/__init__.py",
+]
+notes = "Generate intent manifests and executor replies, including TOOL_QUEUED, errors, timeouts and malformed JSON, and check that destructive or external intents carry the approval note, that TOOL_QUEUED becomes awaiting_owner_approval with retry false, that no call raises and that the tool list holds for the session. The agent must not take a queued action as done or retry it."
+
+[[spec]]
+id = "hub-handout-env-loaders"
+title = "Every handout reader takes the same values and treats the file as data"
+kind = "algorithm"
+tool = "property"
+status = "planned"
+covers = [
+  "hub-env.sh",
+  "hub-env.cjs",
+  "bootstrap-from-hub.sh",
+  "start-hermes.sh",
+  "entrypoint.sh",
+  "gateway-entrypoint.sh",
+  "reconcile-hub-config.py",
+  "bootstrap-ci-context.sh",
+]
+notes = "Run generated env files with quotes, escapes, command substitutions, comments, CRLF, duplicate keys, padded keys and disallowed prefixes through hub-env.sh, hub-env.cjs, is_local_env and both read_dotenv copies, comparing the values each acts on, and check that they all agree, that nothing runs and that config-owned keys are never exported. These readers decide which endpoint and model every process uses."
+
+[[spec]]
+id = "memory-setup-credentials"
+title = "Memory setup saves a key only after a passing health check"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["ci-context/plugins/companionintelligence/__init__.py"]
+notes = "Generate .env and config.json contents, health replies and entered values, and check that a non-200 reply changes no file, that success leaves every CI_SERVER_TOKEN= line holding the new key with other lines kept and mode 0600, that config.json keeps the settings it held, and that the wizard's messages show at most the last four characters of a key. The wizard writes the Companion Memory key to disk."
+
+[[spec]]
+id = "credential-files-owner-only"
+title = "Files that hold keys are readable by their owner only"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = [
+  "bootstrap-from-hub.sh",
+  "reconcile-hub-config.py",
+  "configure-ci-server.py",
+  "configure-hub-mcp.py",
+  "bootstrap-ci-context.sh",
+  "ci-context/plugins/companionintelligence/__init__.py",
+]
+notes = "Run each writer against files at 0600, 0640 and 0644 and against missing ones, and check that no write widens a mode, that .env.hub-bootstrap, the memory setup .env and config.yaml end at 0600, that backups copy their source's mode and that no key reaches the record files or script output. config.yaml and the env files carry the Hub, Memory and cloud keys."
+
+[[spec]]
+id = "gateway-health-key-scope"
+title = "The health probe puts the gateway key only on requests to the configured health endpoints"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = [
+  "patches/enable_gateway_health_auth.py",
+  "patches/ci-gateway-health-auth.pth",
+  "patches/check_gateway_health_auth_contract.py",
+  "docker-compose.yml",
+]
+notes = "Generate API_SERVER_KEY, GATEWAY_HEALTH_URL, upstream module shapes and replies, and check that the key is sent only to the GATEWAY_HEALTH_URL origin on /health/detailed or /health and that an empty input or a failed install leaves the stock probe. The key also guards the gateway API."
+
+[[spec]]
+id = "memory-gate-dismissal"
+title = "Deferring or skipping the Memory connect gate takes a deliberate action"
+kind = "ui-flow"
+tool = "bombadil"
+status = "planned"
+covers = ["server.cjs", "memory-gate.cjs"]
+notes = "Extend the memory-connect-gate model with defer and skip, and check that a GET or a missing or wrong token changes nothing, that defer hides the gate for 30 seconds in that browser, that skip forwards the identity headers the request carried, and that the gate goes only to page navigations, with X-Frame-Options DENY. These handlers record the owner's choice about Companion Memory."
+
+[[spec]]
+id = "telemetry-consent-gate"
+title = "Error reporting starts only when the settings allow it"
+kind = "algorithm"
+tool = "property"
+status = "planned"
+covers = [
+  "telemetry/settings.cjs",
+  "telemetry/index.cjs",
+  "server.cjs",
+]
+notes = "Truth-table CI_LOCAL_ONLY, CI_TELEMETRY and SENTRY_DSN, blank and odd spellings included, and check that reporting is on exactly when not local-only, not opted out and a DSN is set, that disabledReason keeps that order, that the SDK is not loaded when off and that the status endpoint never returns the DSN. These switches let the owner stop error reports."
+
+[[spec]]
+id = "operator-doc-claims"
+title = "Operator docs describe the code as it behaves"
+kind = "doc-claims"
+tool = "other"
+status = "planned"
+covers = ["README.md", ".env.example"]
+notes = "Tool other: a claims list under spec/ that quotes each operator claim in README.md and .env.example with the code it rests on, plus a check that each claim matches that code. Operators set up the app from these files."
+
+[[spec]]
+id = "managed-update-block"
+title = "The wrapper refuses the dashboard's update and gateway restart actions"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = ["server.cjs"]
+notes = "Generate request targets for the two actions in every form the dashboard's router accepts, and check, with the router as the oracle, that the wrapper refuses every target the router sends to either action. The marketplace updates and restarts the app from outside the container."
+
+[[spec]]
+id = "context-window-floor"
+title = "A model under the 64,000-token floor never replaces a Hub-managed model"
+kind = "invariant"
+tool = "quint"
+status = "planned"
+covers = ["reconcile-hub-config.py", "start-hermes.sh"]
+notes = "Model the managed model, ollama_num_ctx, context_length and the warning file under handouts with no, the same or a different model and windows on both sides of 64,000, and check that context_length never drops below 64,000, that a sub-floor switch keeps a Hub-managed model and that the warning comes and goes with sub-floor handouts. Hermes cannot start a session on a model under the floor."
+
+[[spec]]
+id = "hub-handout-retry"
+title = "Start-up waits on the Hub only for a bounded time, and a late handout is applied like an early one"
+kind = "state-machine"
+tool = "quint"
+status = "planned"
+covers = [
+  "bootstrap-from-hub.sh",
+  "entrypoint.sh",
+  "gateway-entrypoint.sh",
+]
+notes = "Model the bounded first fetch and the background loop, with replies by code and body, and check that the entrypoint always reaches its process, that the loop keeps asking on no answer, 5xx, 408, 429 or a 2xx status probe, stops on an empty body, another error or one handout, and that a late handout writes the same files as an early one. A Hub that starts late must not leave Hermes without a model."
+
+[[spec]]
+id = "ollama-native-translation"
+title = "Native Ollama routing keeps context size, tool calls and stop reasons"
+kind = "algorithm"
+tool = "property"
+status = "planned"
+covers = [
+  "patches/ollama_native_adapter.py",
+  "patches/enable_ollama_native.py",
+  "patches/ci-ollama-native.pth",
+  "patches/check_ollama_native_contract.py",
+]
+notes = "Round-trip OpenAI-style requests and /api/chat payloads with tools, tool-call arguments, options and num_ctx, map done_reason to finish_reason, feed streams that fail part way, and check the routing predicate against endpoint URLs and provider names. A lost window size or tool call breaks agent turns on local models."
+
+[[spec]]
+id = "gateway-lock-guard"
+title = "In the web container, the gateway's pid and lock files are not removed while its lock is held"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = [
+  "patches/enable_gateway_lock_guard.py",
+  "patches/ci-gateway-lock-guard.pth",
+  "patches/check_gateway_lock_guard_contract.py",
+  "docker-compose.yml",
+]
+notes = "Model the gateway and the web-container processes sharing the pid and lock files, with acquire, release, crash, cleanup and a failing lock probe, and check that no cleanup removes the files while the lock is held and that the stock cleanup runs when the lock is free or the probe fails. Removed files make the web container report a running gateway as stopped."
+
+[[spec]]
+id = "memory-sync-ordering"
+title = "Turn syncs wait for the one before, and writes keep the session they were queued under"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = ["ci-context/plugins/companionintelligence/__init__.py"]
+notes = "Model the turn-sync, pre-compress, memory-write and delegation threads with join timeouts, failures, session switches, session end and shutdown, and check that a turn sync starts only after the previous one ends, that every write carries the session id current when it was queued, and that no failure reaches the agent. Companion Memory files each write under the session it names."
+
+[[spec]]
+id = "wrapper-fault-isolation"
+title = "A failing request, socket or telemetry call never stops the wrapper"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = [
+  "server.cjs",
+  "upgrade-response.cjs",
+  "telemetry/index.cjs",
+]
+notes = "Inject proxy errors, destroyed sockets, malformed frames and telemetry that throws or hangs, and check that after each fault the server still accepts connections and serves the terminal. One wrapper process serves both the dashboard and the terminal."
+
+[[spec]]
+id = "recall-turn-binding"
+title = "With live recall on, recall given to the agent belongs to the current message"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = ["ci-context/plugins/companionintelligence/__init__.py"]
+notes = "With CI_MEMORY_RECALL_SYNC on, model messages, recall starts and results, the 4-second bound, injection and reset switches, and check that only in-time results for the current message are injected, that nothing cached before a reset to a new session is reused and that the indicator shows exactly when recall was injected. Stale recall puts the wrong memories in front of the model."
+
+[[spec]]
+id = "memory-plugin-install"
+title = "Each start installs the image's copy of the memory plugin"
+kind = "protocol"
+tool = "quint"
+status = "planned"
+covers = ["configure-ci-server.py", "bootstrap-ci-context.sh"]
+notes = "Model two containers on one volume that each install the plugin at start while Hermes may import it, and check that every import sees a complete copy of one image's plugin and that the settings directory is never touched. A partial plugin directory leaves Hermes without its memory provider."
+
+[[spec]]
+id = "release-artifacts"
+title = "Releases publish only from release tags and ship complete artifacts"
+kind = "invariant"
+tool = "property"
+status = "planned"
+covers = [
+  "scripts/pack-memory-plugin.sh",
+  ".github/workflows/*.yml",
+  "Dockerfile",
+]
+notes = "Property-test the pack script so the packed files equal the plugin's runtime files, the tag mapping rejects tags outside the release shape or with zero-padded segments and maps a fourth number to a prerelease suffix, and a compare that errors never publishes; assert workflow triggers, refs and inputs statically. Every appliance installs what these steps publish."
+
+[[spec]]
+id = "ci-runtime-context"
+title = "The CI runtime context reaches the agent in one stable form"
+kind = "agent-step"
+tool = "property"
+status = "planned"
+covers = ["ci-context/plugins/ci-runtime/__init__.py"]
+notes = "Generate host APIs with section support present, absent or refusing, context files of different sizes and several turns, and check that exactly one of the section or the per-turn hook is registered, that text over the 4,000-character cap never becomes a section and that an empty file raises at register. The context tells the agent where it runs and takes room in every prompt."
