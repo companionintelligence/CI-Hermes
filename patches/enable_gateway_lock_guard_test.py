@@ -51,7 +51,8 @@ def _fake_status(home: Path):
     def _clear_running_pid_cache():
         mod.cache_clears += 1
 
-    def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale):
+    def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale, **kwargs):
+        mod.last_cleanup = {"cleanup_stale": cleanup_stale, **kwargs}
         if not cleanup_stale:
             return
         _clear_running_pid_cache()
@@ -120,6 +121,10 @@ class GuardTest(unittest.TestCase):
         self.mod._cleanup_invalid_pid_path(self.pid, cleanup_stale=True)
         self.assertFalse(self.pid.exists())
         self.assertFalse(self.lock.exists())
+
+    def test_forwards_extra_upstream_keywords_when_the_lock_is_free(self):
+        self.mod._cleanup_invalid_pid_path(self.pid, cleanup_stale=True, unlink_lock=False)
+        self.assertEqual(self.mod.last_cleanup, {"cleanup_stale": True, "unlink_lock": False})
 
     def test_cleanup_stale_false_is_left_to_upstream(self):
         with _HeldLock(self.lock):
@@ -239,6 +244,17 @@ class ContractTest(unittest.TestCase):
                                      "def _cleanup_invalid_pid_path(pid_path, cleanup_stale)")
         problems = contract.check(self._tree(status=status))
         self.assertTrue(any("signature" in p for p in problems), problems)
+
+    def test_accepts_an_optional_extra_keyword(self):
+        status = self.STATUS.replace("def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale)",
+                                     "def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale, unlink_lock=True)")
+        self.assertEqual(contract.check(self._tree(status=status)), [])
+
+    def test_reports_a_required_extra_keyword(self):
+        status = self.STATUS.replace("def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale)",
+                                     "def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale, unlink_lock)")
+        problems = contract.check(self._tree(status=status))
+        self.assertTrue(any("unlink_lock" in p and "no default" in p for p in problems), problems)
 
     def test_reports_a_caller_that_stopped_calling_it(self):
         status = self.STATUS.replace("    _cleanup_invalid_pid_path(pid_path, cleanup_stale=cleanup_stale)", "    return None")

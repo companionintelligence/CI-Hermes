@@ -51,10 +51,13 @@ _probe_failure_reported = False
 
 
 def _make_guard(module, orig):
-    def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale):
+    def _cleanup_invalid_pid_path(pid_path, *, cleanup_stale, **kwargs):
         """Upstream's cleanup, except while the runtime lock is held: then the record names a
         gateway this process cannot see (another PID namespace), not a dead one. Nothing on
-        disk changes in that case, so the running-PID cache is left as it is."""
+        disk changes in that case, so the running-PID cache is left as it is.
+
+        Extra keyword arguments (v1.0.0 added ``unlink_lock=True``) are forwarded. A new
+        required keyword fails the build-time contract check instead of arriving here."""
         global _probe_failure_reported
         try:
             if cleanup_stale and module.is_gateway_runtime_lock_active(module._get_gateway_lock_path(pid_path)):
@@ -63,7 +66,7 @@ def _make_guard(module, orig):
             log = logger.debug if _probe_failure_reported else logger.warning
             _probe_failure_reported = True
             log("CI gateway-lock-guard: lock probe failed (%s); upstream cleanup runs", exc)
-        return orig(pid_path, cleanup_stale=cleanup_stale)
+        return orig(pid_path, cleanup_stale=cleanup_stale, **kwargs)
 
     _cleanup_invalid_pid_path._ci_gateway_lock_guard = True  # type: ignore[attr-defined]
     _cleanup_invalid_pid_path._ci_gateway_lock_guard_original = orig  # type: ignore[attr-defined]

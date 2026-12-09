@@ -10,10 +10,13 @@ running when it is. This script catches that at build time.
 
 It is a STATIC check: files are parsed with ``ast`` and nothing is imported. It verifies:
 
-  * ``gateway/status.py`` defines ``_cleanup_invalid_pid_path(pid_path, *, cleanup_stale)``,
-    ``_get_gateway_lock_path`` and ``is_gateway_runtime_lock_active`` at module level, and
-    each helper still takes the one positional argument the wrapper passes (a helper that
-    drops it raises TypeError inside the wrapper, which then falls back to deleting);
+  * ``gateway/status.py`` defines ``_cleanup_invalid_pid_path(pid_path, *, cleanup_stale, ...)``.
+    Every keyword besides ``cleanup_stale`` must have a default (v1.0.0 added
+    ``unlink_lock=True``). The wrapper forwards those extras and would TypeError on a new
+    required one. It also defines ``_get_gateway_lock_path`` and
+    ``is_gateway_runtime_lock_active`` at module level, and each helper still takes the
+    one positional argument the wrapper passes (a helper that drops it raises TypeError
+    inside the wrapper, which then falls back to deleting);
   * ``get_running_pid`` in that file still calls ``_cleanup_invalid_pid_path`` as a bare
     name, so swapping the module attribute reaches it;
   * ``hermes_cli/cron.py``'s ``_builtin_gateway_liveness`` still asks
@@ -97,9 +100,17 @@ def check(root: Path) -> List[str]:
             args = target.args
             positional = [a.arg for a in args.posonlyargs + args.args]
             keyword_only = [a.arg for a in args.kwonlyargs]
-            if positional != ["pid_path"] or keyword_only != ["cleanup_stale"]:
+            if positional != ["pid_path"] or "cleanup_stale" not in keyword_only:
                 problems.append(f"{STATUS_MODULE}: `{TARGET}` signature changed to ({', '.join(positional)}, *, "
-                                f"{', '.join(keyword_only)}); the wrapper expects (pid_path, *, cleanup_stale)")
+                                f"{', '.join(keyword_only)}); the wrapper expects (pid_path, *, cleanup_stale, **extra)")
+            else:
+                for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+                    if arg.arg == "cleanup_stale" or default is not None:
+                        continue
+                    problems.append(
+                        f"{STATUS_MODULE}: `{TARGET}` keyword-only `{arg.arg}` has no default; "
+                        "the wrapper forwards extra keywords, and a required one would TypeError"
+                    )
         for helper in HELPERS:
             fn = fns.get(helper)
             if fn is None:

@@ -1,15 +1,15 @@
 # CI-Hermes
 # Web terminal wrapper around the official Hermes Agent image for the CI marketplace
 
-# To update: docker buildx imagetools inspect nousresearch/hermes-agent:v2026.9.14
-# (Hermes Agent v0.21.3). The digest is the multi-arch index digest, so one line
+# To update: docker buildx imagetools inspect nousresearch/hermes-agent:v1.0.0
+# (Hermes Agent v1.0.0). The digest is the multi-arch index digest, so one line
 # pins both amd64 and arm64.
-FROM nousresearch/hermes-agent:v2026.9.14@sha256:99641e57ec762c59e54cb44aa6746b7fc68c18b3c5ddb088af54234c613d9294
+FROM nousresearch/hermes-agent:v1.0.0@sha256:0e964bd756f03328d591d12e5457259fdc494f014defc800dfe36798f9d392a8
 
 USER root
 
 # Node and the native-addon toolchain come from the base image. Upstream ships
-# node + npm at /usr/local/bin (Node 26 as of v2026.9.14) for its own dashboard
+# node + npm at /usr/local/bin (Node from the v1.0.0 image) for its own dashboard
 # and TUI builds, and gcc/g++/make/python3 for its Python extensions — which is
 # everything node-pty's node-gyp build needs. /usr/local/bin precedes /usr/bin on
 # the image PATH, so the NodeSource Node 22 this file used to apt-install was never
@@ -17,7 +17,11 @@ USER root
 # script to every build. node-pty resolves to 1.1.x (node-addon-api), so it builds
 # against whichever Node major upstream ships.
 COPY package.json /app/
-RUN cd /app && npm install --omit=dev
+# Node 26's npm refuses install scripts that are not on the allow-scripts list, and
+# node-pty's prebuild is one of them. Without that binary the web terminal cannot
+# open a PTY. The allow-list only accepts a package that is already installed, so
+# install first, approve, then rebuild the native module.
+RUN cd /app && npm install --omit=dev && npm install-scripts approve node-pty && npm rebuild node-pty
 
 # Bundle CI-managed context in the image. Hermes enables the runtime plugin
 # and external skill directory from config.yaml at startup; the files themselves
