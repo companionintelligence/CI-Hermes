@@ -40,6 +40,7 @@ if ! command -v node >/dev/null 2>&1 || ! python3 -c "import yaml" 2>/dev/null; 
   echo "hub-handout-restart: needs node and python3 with PyYAML" >&2
   exit 1
 fi
+PYTHON_YAML_PATH="$(python3 -c 'import os, yaml; print(os.path.dirname(os.path.dirname(yaml.__file__)))')"
 
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
@@ -73,7 +74,7 @@ handout_local() {  # base model num_ctx
 }
 
 container_env() {
-  env -i PATH="${PATH}" HOME="${work}" HERMES_HOME="${data}" \
+  env -i PATH="${PATH}" PYTHONPATH="${PYTHON_YAML_PATH}" HOME="${work}" HERMES_HOME="${data}" \
     CI_HERMES_APP_DIR="${app}" CI_HERMES_VENV="${venv}" \
     BOOTSTRAP_FIXTURE_FILE="${work}/handout.env" DOCKER_HOST_GATEWAY_IP=192.0.2.1 \
     CI_HERMES_OLLAMA_NATIVE=1 FAKE_HERMES_OUT="${out}" "$@"

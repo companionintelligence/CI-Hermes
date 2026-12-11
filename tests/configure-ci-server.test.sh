@@ -208,7 +208,7 @@ echo "test: a config.yaml at \$HERMES_HOME/config.yaml gets the ci_server block"
 data_dir="$(mktemp -d)"
 home_dir="$(mktemp -d)"
 printf 'model:\n  provider: ollama\n' > "${data_dir}/config.yaml"
-env -i PATH="${PATH}" HOME="${home_dir}" HERMES_HOME="${data_dir}" \
+env -i PATH="${PATH}" HOME="${home_dir}" PYTHONDONTWRITEBYTECODE=1 HERMES_HOME="${data_dir}" \
   CI_SERVER_URL=http://ci-memory:8642 CI_SERVER_TOKEN=sk-home-1 \
   timeout 20 python3 "${SCRIPT}" >/dev/null 2>&1 || true
 out="$(cat "${data_dir}/config.yaml")"

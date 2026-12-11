@@ -255,7 +255,7 @@ kind = "invariant"
 tool = "quint"
 status = "planned"
 covers = ["reconcile-hub-config.py", "start-hermes.sh"]
-notes = "Model the managed model, ollama_num_ctx, context_length and the warning file under handouts with no, the same or a different model and windows on both sides of 64,000, and check that context_length never drops below 64,000, that a sub-floor switch keeps a Hub-managed model and that the warning comes and goes with sub-floor handouts. Hermes cannot start a session on a model under the floor."
+notes = "Model the managed model, ollama_num_ctx, context_length and the warning file under handouts with no, the same or a different model and windows on both sides of 64,000; a selected @ctx pool alias sets both context fields to its exact advertised tier while untiered models keep following the Hub handout. Check that context_length never drops below 64,000, that a sub-floor switch keeps a Hub-managed model and that the warning comes and goes with sub-floor handouts. Hermes cannot start a session on a model under the floor."
 
 [[spec]]
 id = "hub-handout-retry"

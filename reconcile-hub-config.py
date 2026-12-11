@@ -486,6 +486,23 @@ def model_owned_by_hub(doc: Doc, state: dict) -> bool:
     return current is not None and state.get("model.default") == current
 
 
+CONTEXT_TIER_LENGTHS = {
+    "64k": 65536,
+    "128k": 131072,
+    "256k": 262144,
+    "512k": 524288,
+    "1m": 1048576,
+}
+
+
+def context_tier_for_model(model):
+    """Return the exact context requested by a Hub pool model alias, if any."""
+    if not model:
+        return None
+    match = re.search(r"@ctx-(64k|128k|256k|512k|1m)$", model)
+    return CONTEXT_TIER_LENGTHS.get(match.group(1)) if match else None
+
+
 def below_minimum_warning(h: Handout, previous, in_use, refused: bool) -> str:
     subject = f"model {h.model!r}" if h.model else "its model"
     text = (
@@ -566,16 +583,20 @@ def reconcile(doc: Doc, state: dict, h: Handout):
             r.want("model.base_url", h.base_url)
             r.want("model.api_key", LOCAL_API_KEY)
 
-        if h.num_ctx is not None:
+        # The Hub handout remains the safe default. If someone selects an explicit
+        # pool context-tier alias in Hermes, honor the tier encoded in that model id.
+        active_model = doc.get2("model", "default") or h.model
+        active_num_ctx = context_tier_for_model(active_model) or h.num_ctx
+        if active_num_ctx is not None:
             if doc.del2("model", "num_ctx"):
                 r.changes.append("removed legacy model.num_ctx (upstream reads ollama_num_ctx)")
-            if doc.get2("model", "ollama_num_ctx") != str(h.num_ctx):
-                doc.set2("model", "ollama_num_ctx", h.num_ctx)
-                r.changes.append(f"model.ollama_num_ctx={h.num_ctx}")
-            if h.num_ctx >= HERMES_MIN_CONTEXT:
-                if doc.get2("model", "context_length") != str(h.num_ctx):
-                    doc.set2("model", "context_length", h.num_ctx)
-                    r.changes.append(f"model.context_length={h.num_ctx}")
+            if doc.get2("model", "ollama_num_ctx") != str(active_num_ctx):
+                doc.set2("model", "ollama_num_ctx", active_num_ctx)
+                r.changes.append(f"model.ollama_num_ctx={active_num_ctx}")
+            if active_num_ctx >= HERMES_MIN_CONTEXT:
+                if doc.get2("model", "context_length") != str(active_num_ctx):
+                    doc.set2("model", "context_length", active_num_ctx)
+                    r.changes.append(f"model.context_length={active_num_ctx}")
             elif doc.del2("model", "context_length"):
                 r.changes.append("removed model.context_length (Hub window below the minimum)")
     elif doc.section("model") is None and (h.kind == "local" or h.num_ctx is not None):
@@ -586,8 +607,10 @@ def reconcile(doc: Doc, state: dict, h: Handout):
         reconcile_aux(doc, r, h)
 
     warning = None
-    if h.below_minimum:
-        warning = below_minimum_warning(h, None, doc.get2("model", "default"), refused=False)
+    active_model = doc.get2("model", "default")
+    active_num_ctx = context_tier_for_model(active_model) or h.num_ctx
+    if active_num_ctx is not None and active_num_ctx < HERMES_MIN_CONTEXT:
+        warning = below_minimum_warning(h, None, active_model, refused=False)
     return r, warning
 
 

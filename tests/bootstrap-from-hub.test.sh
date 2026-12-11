@@ -561,6 +561,30 @@ run_with_fixture_in_dir "${POOL_HANDOUT}" "${data_dir}"
 assert_eq "reverting to the recorded Hub model resumes management" "qwen3-coder:30b" "$(cfg "${data_dir}" model.default)"
 rm -rf "${data_dir}"
 
+# ─── Test 19c: a selected pool context-tier model sets its exact window ───────
+echo "test: a selected Hub pool context-tier alias controls the Hermes window"
+data_dir="$(mktemp -d)"
+run_with_fixture_in_dir "${POOL_HANDOUT}" "${data_dir}"
+python3 - "${data_dir}/config.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p)); d["model"]["default"] = "qwen4:35b-a3b@ctx-256k"
+yaml.dump(d, open(p, "w"), default_flow_style=False, sort_keys=False)
+PY
+run_with_fixture_in_dir "${POOL_HANDOUT}" "${data_dir}"
+assert_eq "selected alias kept" "qwen4:35b-a3b@ctx-256k" "$(cfg "${data_dir}" model.default)"
+assert_eq "ollama_num_ctx follows selected 256k tier" "262144" "$(cfg "${data_dir}" model.ollama_num_ctx)"
+assert_eq "context_length follows selected 256k tier" "262144" "$(cfg "${data_dir}" model.context_length)"
+assert_eq "no warning for a supported tier" "no" "$([[ -e "${data_dir}/.hub-inference-warning" ]] && echo yes || echo no)"
+python3 - "${data_dir}/config.yaml" <<'PY'
+import sys, yaml
+p = sys.argv[1]; d = yaml.safe_load(open(p)); d["model"]["default"] = "qwen4:35b-a3b@ctx-128k"
+yaml.dump(d, open(p, "w"), default_flow_style=False, sort_keys=False)
+PY
+run_with_fixture_in_dir "${POOL_HANDOUT}" "${data_dir}"
+assert_eq "switching selected tier changes ollama_num_ctx" "131072" "$(cfg "${data_dir}" model.ollama_num_ctx)"
+assert_eq "switching selected tier changes context_length" "131072" "$(cfg "${data_dir}" model.context_length)"
+rm -rf "${data_dir}"
+
 # ─── Test 19b: adoption tells a pre-upgrade GUI switch from a stale Hub model ──
 echo "test: adoption keeps a model the user picked before the upgrade"
 data_dir="$(mktemp -d)"
