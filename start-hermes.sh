@@ -7,6 +7,8 @@ set -euo pipefail
 
 # shellcheck source=hub-env.sh
 source /app/hub-env.sh
+# shellcheck source=gateway-namespace.sh
+source /app/gateway-namespace.sh
 
 /app/bootstrap-ci-context.sh
 
@@ -22,6 +24,13 @@ load_hub_env_file "${HUB_ENV_FILE}"
 HUB_WARNING_FILE="${DATA_DIR}/.hub-inference-warning"
 if [[ -s "${HUB_WARNING_FILE}" ]]; then
   printf '\n\033[1;31m%s\033[0m\n%s\n\n' "Hub inference settings need attention:" "$(cat "${HUB_WARNING_FILE}")"
+fi
+
+# Chat needs the gateway in this container's network namespace; say so here, where the user is
+# looking, instead of leaving them with "Gateway connection failed" (gateway-namespace.sh).
+GATEWAY_NOTICE="$(gateway_namespace_notice)"
+if [[ -n "${GATEWAY_NOTICE}" ]]; then
+  printf '\n\033[1;33m%s\033[0m\n%s\n\n' "Gateway placement needs attention:" "${GATEWAY_NOTICE}"
 fi
 
 # Probe with exactly the environment `hermes` gets below. Loading
