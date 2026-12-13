@@ -149,7 +149,7 @@ flowchart LR
 Two containers share a single data volume (`/opt/data`):
 
 - **web** — Node.js server providing the terminal UI (xterm.js + PTY) and the official Hermes dashboard (running as a background process, proxied via localhost). This is the main entry point behind the CI app proxy.
-- **gateway** — Same wrapper image, running a dedicated CI gateway entrypoint that applies managed bootstrap and then executes `hermes gateway run`.
+- **gateway** — Same wrapper image, running a dedicated CI gateway entrypoint that applies managed bootstrap and then executes `hermes gateway run`. It runs in the web container's network namespace (`network_mode: service:web`), because Hermes Agent 1.0's chat client only dials the loopback address the gateway advertises. See [docs/operations/gateway-network.md](docs/operations/gateway-network.md).
 
 The terminal is served at `/terminal` (the CI marketplace app entry point). The dashboard owns `/` and all other paths are proxied to it, ensuring it's protected by CI marketplace authentication.
 
