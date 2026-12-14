@@ -253,6 +253,23 @@ else:
 ensure_child_list_item("plugins", "enabled", plugin_name)
 remove_child_list_item("plugins", "disabled", plugin_name)
 
+# ── Hermes Webapp (replaces the deprecated dashboard) ────────────────────────
+# The gateway serves the Webapp when webapp.enabled is true. It binds the address the
+# old dashboard had (127.0.0.1:9119, the gateway sharing the web container's network
+# namespace), which is where server.cjs proxies. Loopback also keeps Hermes' own
+# sign-in out of the way; the Hub's forward-auth is the gate. Only keys the user has not
+# set are written, so a hand edit survives, and nothing is printed on a start that
+# changes nothing.
+webapp_set = []
+for key, value in (("enabled", "true"), ("host", "127.0.0.1"), ("port", "9119")):
+    if get_child_scalar("webapp", key) is None:
+        set_child_scalar("webapp", key, value)
+        webapp_set.append(f"webapp.{key}: {value}")
+if webapp_set:
+    print("CI context: set " + ", ".join(webapp_set) + " (Hermes Webapp)")
+if (get_child_scalar("webapp", "enabled") or "").lower() in ("false", "no", "off", "0"):
+    print("CI context: WARNING: webapp.enabled is false in config.yaml, so the Hermes web UI will not load", file=sys.stderr)
+
 # ── Companion Memory auto-activation ──────────────────────────────────────────
 # Only when credentials were injected at install time (memory_provider set), and
 # only when the user has not selected a memory provider of their own. Hermes'

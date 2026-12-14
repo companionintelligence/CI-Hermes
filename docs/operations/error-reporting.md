@@ -26,8 +26,7 @@ Companion-Planning ship the same env vars and the same redaction rules.
 | Process | Instrumented | Why |
 |---|---|---|
 | `server.cjs` (web container) | **yes** | The wrapper: HTTP proxy, terminal WebSocket, PTY lifecycle. |
-| Hermes dashboard (`hermes dashboard`, same container) | no | Upstream NousResearch Python process, started by `entrypoint.sh`. |
-| `hermes gateway run` (gateway container) | no | Upstream Python process; instrumenting it means patching the vendored agent. |
+| `hermes gateway run` (gateway container), including the Webapp it serves | no | Upstream Python process; instrumenting it means patching the vendored agent. The web container no longer runs a dashboard. |
 | `terminal.html` (browser) | no | See [Why there is no browser SDK](#why-there-is-no-browser-sdk). |
 
 Only wrapper faults are reported. A crash inside Hermes itself surfaces the way
@@ -99,7 +98,7 @@ operator's decision; `reporting` is what the process is actually doing (they
 differ only if the SDK could not be loaded).
 
 The path is deliberately **not** the fleet's `/api/config/telemetry`: `/api/*` on
-this wrapper belongs to the upstream Hermes dashboard it proxies, so an endpoint
+this wrapper belongs to the upstream Hermes Webapp it proxies, so an endpoint
 there would shadow whatever upstream adds under that path. `/__ci_*` is this
 repo's existing namespace for wrapper-owned routes (see `/__ci_memory/*`).
 
@@ -222,4 +221,4 @@ placed in `require.cache`.
   creates it.
 - **Release / source-map upload in CI.** `docker-publish.yml` does not pass
   `SENTRY_RELEASE`; releases fall back to `ci-hermes-web@<CI_HERMES_VERSION>`.
-- **The upstream Hermes processes** (dashboard, gateway) — see the scope table.
+- **The upstream Hermes processes** (the gateway and the Webapp it serves) — see the scope table.

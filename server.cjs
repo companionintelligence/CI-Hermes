@@ -13,6 +13,11 @@ const crypto = require("crypto");
 const memoryGate = require("./memory-gate.cjs");
 const hubEnv = require("./hub-env.cjs");
 const { writeUpgradeFailureResponse } = require("./upgrade-response.cjs");
+const {
+  WEBAPP_SESSION_SCRIPT_PATH,
+  injectWebappSession,
+  handleWebappSession,
+} = require("./webapp-session.cjs");
 const pty = require("/app/node_modules/node-pty");
 const WebSocket = require("/app/node_modules/ws");
 
@@ -55,6 +60,8 @@ const ALLOW_SAME_ORIGIN_WS_FALLBACK = ["1", "true", "yes", "on"].includes(
   String(process.env.ALLOW_SAME_ORIGIN_WS_FALLBACK || "").toLowerCase(),
 );
 const HUB_ENV_FILE = path.join(DATA_DIR, ".env.hub-bootstrap");
+// Where the gateway keeps the Webapp's browser session token (see webapp-session.cjs).
+const WEBAPP_TOKEN_FILE = path.join(DATA_DIR, "webapp", "session-token");
 
 function parseNonNegativeInt(rawValue, fallbackValue) {
   const parsed = Number.parseInt(String(rawValue || ""), 10);
@@ -455,7 +462,7 @@ function proxyToDashboard(req, res) {
       body += chunk;
     });
     proxyRes.on("end", () => {
-      const modified = injectTerminalShortcut(body);
+      const modified = injectTerminalShortcut(injectWebappSession(body));
       const headers = { ...proxyRes.headers };
       delete headers["content-length"];
       delete headers["content-encoding"];
@@ -852,6 +859,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (await maybeServeMemoryGate(req, res, requestPath)) {
+    return;
+  }
+
+  // The Webapp's session token for the browser (webapp-session.cjs).
+  if (req.method === "GET" && requestPath === WEBAPP_SESSION_SCRIPT_PATH) {
+    handleWebappSession(res, WEBAPP_TOKEN_FILE);
     return;
   }
 

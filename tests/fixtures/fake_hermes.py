@@ -6,9 +6,11 @@ It resolves the model and endpoint with the precedence upstream Hermes
 the environment it was started with. Checked against the real image's
 hermes_cli/runtime_provider.py and tui_gateway/server.py:
 
-  model     dashboard: HERMES_MODEL / HERMES_INFERENCE_MODEL env, else config
-            model.default (tui_gateway _resolve_model). gateway and the classic
-            terminal CLI: config model.default only.
+  model     gateway: HERMES_MODEL / HERMES_INFERENCE_MODEL env, else config
+            model.default (tui_gateway _resolve_model). The gateway serves the
+            Webapp, whose embedded chat runs this code in the gateway process; it
+            was the dashboard's before the entrypoint stopped starting one. The
+            classic terminal CLI: config model.default only.
   base_url  a providers.<model.provider> entry with a base_url wins outright
             (_resolve_named_custom_runtime — `provider: ollama` resolves through
             providers.ollama); otherwise env CUSTOM_BASE_URL, else config
@@ -60,7 +62,7 @@ def resolve(env, cfg, role):
     if not isinstance(model_cfg, dict):
         model_cfg = {"default": model_cfg}
     env_model = (env.get("HERMES_MODEL") or env.get("HERMES_INFERENCE_MODEL") or "").strip()
-    if role != "dashboard":
+    if role != "gateway":
         env_model = ""
     model = env_model or str(model_cfg.get("default") or "")
     provider = str(model_cfg.get("provider") or "").strip().lower()

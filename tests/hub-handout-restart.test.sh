@@ -1,8 +1,8 @@
 #!/bin/bash
 # End to end: after a Hub handout change and a normal app restart through the Hub,
-# the web container (dashboard + terminal sessions) and the gateway container must
-# run the same model and endpoint — and a config.yaml corrected while they run must
-# reach them without one.
+# the web container (terminal sessions) and the gateway container (the gateway and
+# the Webapp it serves) must run the same model and endpoint — and a config.yaml
+# corrected while they run must reach them without one.
 #
 # Runs the real entrypoint.sh and gateway-entrypoint.sh, at the same time, on one
 # shared data dir — as the Hub restarts the app — with the real bootstrap scripts,
@@ -114,7 +114,7 @@ replay() {
 
 expect_all() {  # label key want
   local role
-  for role in dashboard terminal gateway; do
+  for role in terminal gateway; do
     assert_eq "$1: ${role} $2" "$3" "$(field "${role}" "$2")"
   done
 }
@@ -153,11 +153,11 @@ expect_all "pool" starts "True"
 expect_all "pool" CUSTOM_BASE_URL "<unset>"
 expect_all "pool" HERMES_INFERENCE_MODEL "<unset>"
 
-echo "test: a config.yaml corrected mid-run reaches the running dashboard and gateway"
+echo "test: a config.yaml corrected mid-run reaches the running gateway"
 # A terminal session runs bootstrap-from-hub.sh on open (start-hermes.sh); nothing restarts.
 printf '%s\n' "$(handout_local "${POOL_B}" qwen3.6:27b 131072)" > "${work}/handout.env"
 container_env "${app}/bootstrap-from-hub.sh" > /dev/null 2>&1
-for role in dashboard gateway; do
+for role in gateway; do
   assert_eq "live: running ${role} model" "qwen3.6:27b" "$(replay "${role}" model)"
   assert_eq "live: running ${role} endpoint" "${POOL_B}" "$(replay "${role}" base_url)"
 done
@@ -171,7 +171,7 @@ expect_all "pool B" context_length "131072"
 echo "test: a transient cloud handout; web and gateway agree on the Hub endpoint and model"
 # The Hub hands out a cloud provider whenever its local inference is down as the app
 # fetches. Nobody moves to the paid provider, and nobody asks the local pool for
-# the cloud model (the dashboard used to, through HERMES_INFERENCE_MODEL).
+# the cloud model (the Webapp's chat would, through HERMES_INFERENCE_MODEL).
 restart_app "$(printf 'HERMES_OPENAI_BASE_URL=%s\nHERMES_OPENAI_API_KEY=sk-test-cloud\nCI_INFERENCE_BACKEND=cloud\nHERMES_DEFAULT_MODEL=gpt-4o\n' "${CLOUD}")"
 expect_all "cloud blip" model "qwen3.6:27b"
 expect_all "cloud blip" base_url "${POOL_B}"

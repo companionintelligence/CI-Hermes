@@ -1,5 +1,5 @@
 services:
-  # Web terminal UI + dashboard (proxied through Node server)
+  # Web terminal UI + proxy to the Hermes Webapp (served by the gateway below)
   web:
     build: .
     image: ci-hermes:v1.0.0
