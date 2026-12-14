@@ -12,7 +12,7 @@ Issues: <https://github.com/companionintelligence/CI-Engineering/issues>
 
 ## What this repo does
 
-CI marketplace wrapper for the NousResearch Hermes Agent. Provides a web terminal UI (xterm.js) and CI runtime context. Two containers: web (terminal + dashboard proxy) and gateway.
+CI marketplace wrapper for the NousResearch Hermes Agent. Provides a web terminal UI (xterm.js) and CI runtime context. Two containers: web (terminal + Webapp proxy) and gateway.
 
 ## Stack
 

@@ -4,7 +4,7 @@
 
 <h1 align="center">Hermes - Companion Memory Edition</h1>
 
-<strong>Web terminal and official Hermes dashboard for running Hermes Agent on the Companion Intelligence (CI) marketplace.</strong>
+<strong>Web terminal and the official Hermes Webapp for running Hermes Agent on the Companion Intelligence (CI) marketplace.</strong>
 
 <a href="https://hub.ci.computer/store/hermes">Website</a> · <a href="#license">License</a> · <a href="https://docs.ci.computer/docs/reference/open-source-systems">Systems map</a> · <a href="ci-context/plugins/companionintelligence/README.md">Documentation</a>
 
@@ -126,7 +126,7 @@ This repo builds the CI marketplace wrapper image for Hermes Agent. It does not 
 
 - A web-based terminal UI (xterm.js) that drops you straight into chat with Hermes
 - Automatic setup detection using Hermes' own runtime provider resolver — runs the setup wizard only when no usable provider credentials are configured
-- The official Hermes web dashboard, proxied through the terminal server and protected by CI marketplace authentication
+- The official Hermes Webapp (Hermes Desktop in the browser, which upstream made the successor of its web dashboard), served by the gateway and proxied through the terminal server, protected by CI marketplace authentication
 - A separate gateway container using the same wrapper image with a CI gateway entrypoint that launches Hermes in `gateway run` mode for messaging platform integrations
 - Sandboxing so Hermes runs in its own environment that can't mess up other CI apps
 - CI-specific runtime context and a `ci` skill, wired through Hermes' supported plugin/skills surfaces so the agent understands its containerized CI environment
@@ -148,10 +148,12 @@ flowchart LR
 
 Two containers share a single data volume (`/opt/data`):
 
-- **web** — Node.js server providing the terminal UI (xterm.js + PTY) and the official Hermes dashboard (running as a background process, proxied via localhost). This is the main entry point behind the CI app proxy.
+- **web** — Node.js server providing the terminal UI (xterm.js + PTY) and the proxy to the Hermes Webapp, which the gateway serves on this container's loopback. This is the main entry point behind the CI app proxy. It runs no dashboard of its own.
 - **gateway** — Same wrapper image, running a dedicated CI gateway entrypoint that applies managed bootstrap and then executes `hermes gateway run`. It runs in the web container's network namespace (`network_mode: service:web`), because Hermes Agent 1.0's chat client only dials the loopback address the gateway advertises. See [docs/operations/gateway-network.md](docs/operations/gateway-network.md).
 
-The terminal is served at `/terminal` (the CI marketplace app entry point). The dashboard owns `/` and all other paths are proxied to it, ensuring it's protected by CI marketplace authentication.
+The terminal is served at `/terminal` (the CI marketplace app entry point). The Webapp owns `/` and all other paths are proxied to it (127.0.0.1:9119, set by `bootstrap-ci-context.sh` as `webapp.enabled/host/port` in `config.yaml` unless you set them yourself), ensuring it's protected by CI marketplace authentication.
+
+The Webapp keeps its browser credential in the tab's `sessionStorage`, normally put there by a one-use launch link. Behind the CI app proxy the browser is already authenticated, so `server.cjs` hands it the gateway's session token itself: the Webapp's page gets a `<script src="/ci-webapp-session.js">`, which `webapp-session.cjs` serves from the token file the gateway keeps in `/opt/data/webapp/` (the Webapp's CSP allows same-origin scripts but not inline ones). Upstream deprecated `hermes dashboard`; this is the move `hermes gateway migrate --backends` describes for a container install.
 
 ### LLM connection layer
 
@@ -224,7 +226,7 @@ resolves for `provider: ollama`) and `auxiliary.*` side-task routing.
   `hub-env.cjs` for terminal sessions) never export `HERMES_INFERENCE_MODEL`,
   `HERMES_MODEL` or `OPENAI_MODEL`, nor — for the Hub's own endpoint —
   `CUSTOM_BASE_URL` / `CUSTOM_API_KEY` / `OPENAI_*`. Upstream ranks those over
-  `config.yaml` for the life of a process, so the dashboard and the gateway could run
+  `config.yaml` for the life of a process, so the Webapp (in the gateway) and the terminal could run
   different models and ignore a corrected config. A config change now reaches running
   processes through Hermes' own config reload.
 - **Your edits are kept.** What the bootstrap wrote is recorded in

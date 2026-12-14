@@ -90,7 +90,7 @@ assert_eq "the web container does not wait for the gateway (that would be a cycl
 assert_eq "the web container still publishes the app port" "18790:18789" "$(compose web-publishes)"
 
 echo "health probe"
-assert_eq "the dashboard probes the gateway on loopback" "http://127.0.0.1:8642" "$(compose web-health-url)"
+assert_eq "the web container reaches the gateway on loopback" "http://127.0.0.1:8642" "$(compose web-health-url)"
 
 echo "data folder"
 assert_eq "both containers use the same data folder" "true" "$(compose same-data)"

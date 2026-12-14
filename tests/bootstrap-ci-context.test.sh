@@ -88,12 +88,23 @@ assert_no_line() {
   echo "  ✓ ${label}"; PASS=$((PASS + 1))
 }
 
-# Count occurrences of a 2-space-indented child key (e.g. `  enabled:`) across
-# the whole file. The fixtures only ever have one section containing a given
-# key, so a count > 1 means a duplicate mapping key was emitted.
+# Count occurrences of a 2-space-indented child key (e.g. `  enabled:`). With a
+# section, only inside that top-level section; without one, across the whole file,
+# which is right for keys only one section has. A count > 1 means a duplicate
+# mapping key was emitted. `enabled:` needs the section: plugins: and webapp:
+# each have their own.
 count_child_key() {
-  local file="$1" key="$2"
-  grep -cE "^  ${key}:" "${file}" || true
+  local file="$1" key="$2" section="${3:-}"
+  if [[ -z "${section}" ]]; then
+    grep -cE "^  ${key}:" "${file}" || true
+    return
+  fi
+  awk -v sec="${section}" -v key="${key}" '
+    $0 ~ "^" sec ":" { inside = 1; next }
+    /^[A-Za-z_]/     { inside = 0 }
+    inside && $0 ~ "^  " key ":" { n++ }
+    END { print n + 0 }
+  ' "${file}"
 }
 
 # Run the bootstrap with HERMES_HOME pointed at data_dir; remaining args are
@@ -122,7 +133,7 @@ out="$(cat "${data_dir}/config.yaml")"
 assert_contains "ci-runtime enabled" "- ci-runtime" "${out}"
 assert_contains "companionintelligence enabled" "- companionintelligence" "${out}"
 assert_contains "memory.provider selected" "provider: companionintelligence" "${out}"
-assert_eq "single enabled: key (no duplicate)" "1" "$(count_child_key "${data_dir}/config.yaml" enabled)"
+assert_eq "single enabled: key (no duplicate)" "1" "$(count_child_key "${data_dir}/config.yaml" enabled plugins)"
 rm -rf "${data_dir}"
 
 # ─── Test 2: empty provider (Hermes' "built-in only" default) is filled ──────
@@ -152,7 +163,7 @@ plugins:
 EOF
 run_bootstrap "${data_dir}" "${CREDS[@]}"
 out="$(cat "${data_dir}/config.yaml")"
-assert_eq "single enabled: key (no duplicate)" "1" "$(count_child_key "${data_dir}/config.yaml" enabled)"
+assert_eq "single enabled: key (no duplicate)" "1" "$(count_child_key "${data_dir}/config.yaml" enabled plugins)"
 assert_contains "ci-runtime enabled" "- ci-runtime" "${out}"
 assert_contains "companionintelligence moved into enabled" "- companionintelligence" "${out}"
 assert_contains "disabled emptied" "disabled: []" "${out}"
@@ -167,7 +178,7 @@ hash1="$(shasum "${data_dir}/config.yaml" | awk '{print $1}')"
 run_bootstrap "${data_dir}" "${CREDS[@]}"
 hash2="$(shasum "${data_dir}/config.yaml" | awk '{print $1}')"
 assert_eq "two runs produce identical config.yaml" "${hash1}" "${hash2}"
-assert_eq "still a single enabled: key" "1" "$(count_child_key "${data_dir}/config.yaml" enabled)"
+assert_eq "still a single enabled: key" "1" "$(count_child_key "${data_dir}/config.yaml" enabled plugins)"
 rm -rf "${data_dir}"
 
 # ─── Test 5: never clobber a non-empty provider (upgrade / hand-picked) ──────
@@ -657,6 +668,70 @@ for round in 1 2 3; do
   fi
   rm -rf "${data_dir}"
 done
+
+# ─── Hermes Webapp (replaces the deprecated dashboard) ───────────────────────
+# The gateway serves the Webapp when webapp.enabled is true, on the address the old
+# dashboard had; server.cjs proxies it. The bootstrap must turn it on without
+# overwriting anything the user chose.
+webapp_value() {  # file key → the scalar under `webapp:`
+  python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])) or {}; print((d.get("webapp") or {}).get(sys.argv[2], "<unset>"))' "$1" "$2"
+}
+
+echo "test: a config without a webapp block gets the Webapp turned on, on the dashboard's old address"
+data_dir="$(mktemp -d)"
+printf "model:\n  provider: ollama\n  default: 'qwen2.5:7b'\n" > "${data_dir}/config.yaml"
+run_bootstrap "${data_dir}"
+assert_eq "webapp.enabled" "True" "$(webapp_value "${data_dir}/config.yaml" enabled)"
+assert_eq "webapp.host" "127.0.0.1" "$(webapp_value "${data_dir}/config.yaml" host)"
+assert_eq "webapp.port" "9119" "$(webapp_value "${data_dir}/config.yaml" port)"
+assert_eq "one webapp: section" "1" "$(grep -c '^webapp:' "${data_dir}/config.yaml")"
+assert_eq "the model block is untouched" "ollama" "$(python3 -c 'import yaml; print(yaml.safe_load(open("'"${data_dir}"'/config.yaml"))["model"]["provider"])')"
+rm -rf "${data_dir}"
+
+echo "test: the Webapp is turned on with no Memory credentials too"
+data_dir="$(mktemp -d)"
+printf "model:\n  default: x\n" > "${data_dir}/config.yaml"
+run_bootstrap "${data_dir}"
+assert_eq "webapp.enabled without credentials" "True" "$(webapp_value "${data_dir}/config.yaml" enabled)"
+rm -rf "${data_dir}"
+
+echo "test: a second start changes nothing and says nothing about the Webapp"
+data_dir="$(mktemp -d)"
+printf "model:\n  default: x\n" > "${data_dir}/config.yaml"
+run_bootstrap "${data_dir}"
+hash1="$(shasum "${data_dir}/config.yaml" | cut -d' ' -f1)"
+second_out="$(env -i PATH="${PATH}" HERMES_HOME="${data_dir}" bash "${SCRIPT}" 2>&1 || true)"
+hash2="$(shasum "${data_dir}/config.yaml" | cut -d' ' -f1)"
+assert_eq "config.yaml is identical after a second start" "${hash1}" "${hash2}"
+assert_not_contains "nothing logged about the Webapp" "Hermes Webapp" "${second_out}"
+assert_eq "still one webapp: section" "1" "$(grep -c '^webapp:' "${data_dir}/config.yaml")"
+rm -rf "${data_dir}"
+
+echo "test: values the user chose are kept; only the missing keys are added"
+data_dir="$(mktemp -d)"
+printf "webapp:\n  host: 100.64.1.5\n  port: 9300\nmodel:\n  default: x\n" > "${data_dir}/config.yaml"
+run_bootstrap "${data_dir}"
+assert_eq "host kept" "100.64.1.5" "$(webapp_value "${data_dir}/config.yaml" host)"
+assert_eq "port kept" "9300" "$(webapp_value "${data_dir}/config.yaml" port)"
+assert_eq "enabled added" "True" "$(webapp_value "${data_dir}/config.yaml" enabled)"
+assert_eq "no second webapp: section" "1" "$(grep -c '^webapp:' "${data_dir}/config.yaml")"
+rm -rf "${data_dir}"
+
+echo "test: webapp.enabled: false is respected, with a warning that the UI will not load"
+data_dir="$(mktemp -d)"
+printf "webapp:\n  enabled: false\nmodel:\n  default: x\n" > "${data_dir}/config.yaml"
+warn_out="$(env -i PATH="${PATH}" HERMES_HOME="${data_dir}" bash "${SCRIPT}" 2>&1 >/dev/null || true)"
+assert_eq "enabled stays false" "False" "$(webapp_value "${data_dir}/config.yaml" enabled)"
+assert_contains "warns on stderr" "the Hermes web UI will not load" "${warn_out}"
+rm -rf "${data_dir}"
+
+echo "test: the plugin lists still have one enabled: key now that webapp: has its own"
+data_dir="$(mktemp -d)"
+printf "model:\n  default: x\n" > "${data_dir}/config.yaml"
+run_bootstrap "${data_dir}" "${CREDS[@]}"
+assert_eq "plugins.enabled appears once" "1" "$(count_child_key "${data_dir}/config.yaml" enabled plugins)"
+assert_eq "webapp.enabled appears once" "1" "$(count_child_key "${data_dir}/config.yaml" enabled webapp)"
+rm -rf "${data_dir}"
 
 # ─── Summary ────────────────────────────────────────────────────────────────
 echo
