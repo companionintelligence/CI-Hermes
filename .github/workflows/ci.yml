@@ -4,10 +4,8 @@ name: CI
 # workflow, so the suites in tests/ had never been run by anything but a human
 # remembering to. They pass; nothing was keeping them passing.
 #
-# Scope note, deliberate: this gates pull requests and the npm publish. It does NOT
-# yet gate docker-publish.yml. Wiring a never-before-run suite into the image release
-# path is a separate change with its own risk, and it should happen once this has
-# been observed green for a while — not in the same PR that introduces it.
+# This gates npm and Docker publishing. Docker publishing calls this workflow
+# with the exact release ref before building its image.
 # >>> ci-local:gated original triggers below, restore with `ci-local restore`
 # on:
 #   pull_request:

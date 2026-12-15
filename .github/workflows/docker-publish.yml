@@ -58,7 +58,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    name: Test release source
+    # The reusable CI workflow checks out the exact tree the image job will
+    # package. A failed plugin, shell, or patch suite must block GHCR publish.
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+    permissions:
+      contents: read
+
   build:
+    needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     name: Build and push to GitHub Container Registry
     runs-on: ubuntu-24.04
