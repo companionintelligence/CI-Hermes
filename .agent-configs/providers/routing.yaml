@@ -1,0 +1,74 @@
+version: 1
+
+# Provider routing is policy, not a credential file. Credentials are resolved
+# by agent-store from 1Password; client-native OAuth stores remain local.
+policy:
+  private_first: true
+  default_local_model: omlx
+  gateway_binding: loopback_only
+  gateway_requires_auth: true
+  fallback_requires_explicit_enablement: true
+
+routes:
+  local:
+    primary: omlx
+    endpoint_env: OMLX_BASE_URL
+    default_endpoint: http://127.0.0.1:8000/v1
+    alternate: ollama
+    clients: [hermes, openclaw, opencode, aider-desk, pi]
+
+  gateway:
+    primary: omniroute
+    endpoint_env: OMNIROUTE_BASE_URL
+    default_endpoint: http://127.0.0.1:20128
+    credential: OMNIROUTE_API_KEY
+    clients: [opencode, claude, codex, hermes, openclaw, vscode]
+    health: /v1/models
+
+  appliance_memory:
+    primary: companion-memory
+    endpoint_env: COMPANION_MEMORY_BASE_URL
+    credential: COMPANION_MEMORY_API_KEY
+    clients: [claude, codex, hermes, openclaw, vscode]
+    health: /api/health
+    mcp: /api/mcp
+
+  hub_control_plane:
+    primary: companion-hub
+    endpoint_env: COMPANION_HUB_BASE_URL
+    credential: COMPANION_HUB_API_KEY
+    clients: [claude, codex, hermes, openclaw, opencode, vscode]
+    health: /api/health
+    mcp: /api/mcp
+
+  remote_providers:
+    candidates: [anthropic, openai, openrouter]
+    selection: explicit_client_or_gateway_policy
+
+  hosted_chatgpt:
+    primary: null
+    auth: native_chatgpt_account
+    clients: [chatgpt]
+    notes: "The ChatGPT desktop/account surface is hosted-account routing, not an injectable local-model or API-key route. Use Codex CLI for OpenAI API-key and local-provider routing."
+
+client_policy:
+  hermes: [local, gateway, remote_providers]
+  openclaw: [local, gateway, appliance_memory]
+  claude: [gateway, remote_providers, appliance_memory]
+  codex: [local, gateway, remote_providers, appliance_memory]
+  opencode: [local, gateway, remote_providers]
+  vscode: [gateway, remote_providers, appliance_memory]
+  aider-desk: [local, remote_providers]
+  pi: [local, remote_providers]
+  chatgpt: [hosted_chatgpt]
+
+health_rules:
+  - id: gateway-authenticated
+    endpoint: /v1/models
+    success_status: 200
+    warning_status: 401
+    warning: access key is missing or not supplied; routing is not operational
+  - id: memory-reachable
+    endpoint: /api/health
+    success_status: 200
+    warning: configure a reachable Companion Memory URL before enabling shared memory
