@@ -830,7 +830,7 @@ class LiveRecallTests(unittest.TestCase):
         self.assertEqual(provider.prefetch("this turn"), "RECALL")
         self.assertEqual(client.recall_queries, ["this turn"], "the queued query is never searched")
 
-    def test_queue_prefetch_is_a_no_op_so_no_wasted_round_trip(self):
+    def test_queue_prefetch_does_not_start_an_extra_live_search(self):
         client = _MockClient()
         provider = _provider_with_client(client)
         provider.queue_prefetch("q")
@@ -843,6 +843,59 @@ class LiveRecallTests(unittest.TestCase):
         self.assertEqual(provider.prefetch("q"), "RECALL")
         self.assertEqual(client.recall_calls, 1)
         self.assertEqual(provider.recall_status().count, 3, "the cached answer keeps its count")
+
+    def test_new_turn_number_refreshes_before_late_background_hooks(self):
+        client = _MockClient()
+        provider = _provider_with_client(client)
+        provider.on_turn_start(1, "q")
+        self.assertEqual(provider.prefetch("q"), "RECALL")
+        # The host may still be running turn one's completion hooks in the background.
+        client.recall_response = {"block": "UPDATED", "resultCount": 2}
+        provider.on_turn_start(2, "q", previous_message="q")
+        self.assertEqual(client.recall_calls, 1)
+        self.assertEqual(provider.prefetch("q"), "UPDATED")
+        provider.queue_prefetch("q")
+        provider.on_turn_start(2, "q")
+        self.assertEqual(provider.prefetch("q"), "UPDATED")
+        self.assertEqual(client.recall_calls, 2, "a delayed callback cannot invalidate turn two")
+
+    def test_repeated_question_after_a_completed_turn_reads_the_updated_notes(self):
+        question = "When and where is rehearsal?"
+        for mode in ("sync", "uploads off", "read-only agent", "queue hook only"):
+            with self.subTest(mode=mode), mock.patch.dict(os.environ):
+                client = _MockClient()
+                provider = _provider_with_client(client)
+                client.recall_response = {"block": "Thursday at 4 pm", "resultCount": 1}
+                self.assertEqual(provider.prefetch(question), "Thursday at 4 pm")
+                if mode == "uploads off":
+                    os.environ["CI_MEMORY_TURN_ENABLED"] = "false"
+                if mode == "read-only agent":
+                    provider._write_enabled = False
+                if mode == "queue hook only":
+                    provider.queue_prefetch(question)
+                else:
+                    provider.sync_turn(question, "The time is confirmed.")
+                    if provider._sync_thread:
+                        provider._sync_thread.join(timeout=5)
+                self.assertEqual(len(client.turn_calls), 1 if mode == "sync" else 0)
+                self.assertEqual(client.recall_calls, 1, "completion must not start another search")
+                self.assertEqual(provider.recall_status().count, 1, "keep the completed reply's indicator")
+
+                # Another client supplied the missing room between turns.
+                client.recall_response = {"block": "Thursday at 4 pm in Studio B", "resultCount": 2}
+                self.assertEqual(provider.prefetch(question), "Thursday at 4 pm in Studio B")
+                self.assertEqual(provider.prefetch(question), "Thursday at 4 pm in Studio B")
+                self.assertEqual(client.recall_calls, 2, "a retry in the new turn reuses its result")
+                self.assertEqual(provider.recall_status().count, 2)
+
+    def test_a_repeat_without_results_cannot_replay_the_previous_turn(self):
+        client = _MockClient()
+        provider = _provider_with_client(client)
+        self.assertEqual(provider.prefetch("q"), "RECALL")
+        provider.queue_prefetch("q")
+        client.recall_response = {"block": "", "resultCount": 0}
+        self.assertEqual(provider.prefetch("q"), "")
+        self.assertIsNone(provider.recall_status())
 
     def test_a_slow_server_costs_the_timeout_not_the_turn(self):
         client = _MockClient()

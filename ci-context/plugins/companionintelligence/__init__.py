@@ -531,11 +531,10 @@ class CompanionIntelligenceProvider(MemoryProvider):
         # What the last prefetch injected, for recall_status(). A count of None
         # means "nothing injected"; 0 means content without a discrete count.
         self._last_recall_count: Optional[int] = None
-        # The live-recall path remembers its last answer so a retried message
-        # (an interrupted turn re-sent) does not pay for the same search twice.
-        self._last_recall_query = ""
-        self._last_recall_block = ""
-        self._last_recall_cached_count: Optional[int] = None
+        # Keep query, block and count together. A completion hook can run on
+        # a background thread while the next message is starting.
+        self._recall_turn: Optional[int] = None
+        self._recall_retry: Optional[tuple[str, str, int]] = None
         # Intent tool schemas — fetched once per session on the first
         # get_tool_schemas() call, then cached (None = not fetched yet).
         self._tool_schemas: Optional[List[Dict[str, Any]]] = None
@@ -796,9 +795,20 @@ class CompanionIntelligenceProvider(MemoryProvider):
         logger.debug("CI-Server provider: session %s -> %s (reset=%s)", self._session_id, new_id, reset)
         self._session_id = new_id
         if reset:
-            self._last_recall_query = ""
-            self._last_recall_block = ""
-            self._last_recall_cached_count = None
+            self._recall_turn = None
+            self._recall_retry = None
+
+    def on_turn_start(self, turn_number: int, message: str, **kwargs) -> None:
+        """Hermes calls this before prefetch, even if the last turn's sync is still queued."""
+        if turn_number != self._recall_turn:
+            self._recall_turn = turn_number
+            self._recall_retry = None
+
+    def _finish_recall_turn(self) -> None:
+        # Hosts without numbered turns can signal completion through either hook.
+        # On newer hosts a delayed completion could evict the next turn's retry.
+        if self._recall_turn is None:
+            self._recall_retry = None
 
     # ---------------------------------------------------------------------------
     # Context injection
@@ -870,14 +880,11 @@ class CompanionIntelligenceProvider(MemoryProvider):
         """Legacy queued recall: the host calls this after turn N with turn N's
         message and consumes the answer at turn N+1.
 
-        With CI_MEMORY_RECALL_SYNC (the default) this is a no-op — the search
-        would be for a message the user has already had answered, and prefetch()
-        recalls for the one they are sending now. Off, it keeps the host's model:
-        the HTTP call runs in a background thread and prefetch() waits for it.
+        With CI_MEMORY_RECALL_SYNC (the default) no search starts here.
+        Off, the HTTP call runs in a background thread and prefetch() waits for it.
         """
-        if not self._client or not _feature_enabled("CI_MEMORY_RECALL_ENABLED"):
-            return
-        if self._recall_sync():
+        self._finish_recall_turn()
+        if not self._client or not _feature_enabled("CI_MEMORY_RECALL_ENABLED") or self._recall_sync():
             return
 
         self._prefetch_result = None
@@ -923,9 +930,10 @@ class CompanionIntelligenceProvider(MemoryProvider):
         query = (query or "").strip()
         if not query:
             return ""
-        if query == self._last_recall_query and self._last_recall_block:
-            self._last_recall_count = self._last_recall_cached_count
-            return self._last_recall_block
+        retry = self._recall_retry
+        if retry and query == retry[0]:
+            self._last_recall_count = retry[2]
+            return retry[1]
 
         box: Dict[str, Any] = {}
         done = threading.Event()
@@ -943,10 +951,8 @@ class CompanionIntelligenceProvider(MemoryProvider):
         block = box.get("block") or ""
         if not block:
             return ""
-        self._last_recall_query = query
-        self._last_recall_block = block
-        self._last_recall_cached_count = box.get("count")
-        self._last_recall_count = box.get("count")
+        self._recall_retry = (query, block, box["count"])
+        self._last_recall_count = box["count"]
         return block
 
     def recall_status(self):
@@ -964,6 +970,9 @@ class CompanionIntelligenceProvider(MemoryProvider):
 
     def sync_turn(self, user_content: str, assistant_content: str, *,
                   session_id: str = "") -> None:
+        # A completed turn ends retries even when this agent cannot upload turns.
+        # Another client may have saved a new answer to the very same question.
+        self._finish_recall_turn()
         if not self._client or not self._write_enabled or not _feature_enabled("CI_MEMORY_TURN_ENABLED"):
             return
 

@@ -6,6 +6,7 @@ requires_env:
   - CI_SERVER_URL
   - CI_SERVER_TOKEN
 hooks:
+  - on_turn_start
   - on_session_end
   - on_session_switch
   - on_pre_compress
