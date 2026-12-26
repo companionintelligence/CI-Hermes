@@ -1,0 +1,49 @@
+name: Critical runtime recovery
+
+on:
+  pull_request:
+  schedule:
+    - cron: '45 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: critical-runtime-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  recovery:
+    name: Hermes bootstrap, config and Memory recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test runtime and bootstrap contracts
+        id: runtime
+        run: npm test
+      - name: Test Memory and runtime context plugins
+        id: plugins
+        run: |
+          python3 -m unittest discover -s ci-context/plugins/companionintelligence -p '*_test.py'
+          python3 -m unittest discover -s ci-context/plugins/ci-runtime -p '*_test.py'
+      - name: Record evidence
+        if: always()
+        env:
+          RUNTIME: ${{ steps.runtime.outcome }}
+          PLUGINS: ${{ steps.plugins.outcome }}
+        run: |
+          {
+            printf '### Critical runtime recovery\n\n'
+            printf 'Commit %s\n' "$GITHUB_SHA"
+            printf 'Bootstrap, config and runtime contracts %s\n' "${RUNTIME:-skipped}"
+            printf 'Memory and runtime context plugins %s\n' "${PLUGINS:-skipped}"
+            printf 'Live Hub, hosted models and published runtime image skipped\n'
+          } >> "$GITHUB_STEP_SUMMARY"
