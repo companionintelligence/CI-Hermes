@@ -26,6 +26,11 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Install the Sentry SDK for the telemetry tests
+        id: sentry
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock --no-audit --no-fund @sentry/node@10.69.0
+          node -p 'require("@sentry/node/package.json").version'
       - name: Test runtime and bootstrap contracts
         id: runtime
         run: npm test
@@ -37,12 +42,14 @@ jobs:
       - name: Record evidence
         if: always()
         env:
+          SENTRY: ${{ steps.sentry.outcome }}
           RUNTIME: ${{ steps.runtime.outcome }}
           PLUGINS: ${{ steps.plugins.outcome }}
         run: |
           {
             printf '### Critical runtime recovery\n\n'
             printf 'Commit %s\n' "$GITHUB_SHA"
+            printf 'Sentry SDK installation %s\n' "${SENTRY:-skipped}"
             printf 'Bootstrap, config and runtime contracts %s\n' "${RUNTIME:-skipped}"
             printf 'Memory and runtime context plugins %s\n' "${PLUGINS:-skipped}"
             printf 'Live Hub, hosted models and published runtime image skipped\n'
