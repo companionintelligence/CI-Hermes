@@ -67,8 +67,15 @@ fetch_bootstrap() {
   # the connection costs about 12 s of startup and one that accepts and then stalls
   # about 42 s.
   max_time="$(handout_timeout)"
-  curl --silent --show-error --fail --connect-timeout 5 --max-time "${max_time}" \
-    --retry 1 --retry-delay 2 "${url}"
+  # With --retry, some curl builds exit zero even for HTTP errors and
+  # connection failures. Keep the body in memory and check the final code.
+  response="$(curl --silent --show-error --fail --connect-timeout 5 --max-time "${max_time}" \
+    --retry 1 --retry-delay 2 --write-out '%{http_code}' "${url}")" || return $?
+  case "${response}" in
+    *2[0-9][0-9]) printf '%s' "${response%???}" ;;
+    *[45][0-9][0-9]) return 22 ;;
+    *) return 1 ;;
+  esac
 }
 
 positive_seconds() {

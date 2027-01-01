@@ -800,6 +800,15 @@ async function maybeServeMemoryGate(req, res, requestPath) {
 
 /** Handle the interstitial's local defer/skip actions. Returns true if handled. */
 async function handleMemoryAction(req, res, requestPath) {
+  if (requestPath === "/__ci_memory/reconnect" && req.method === "GET") {
+    await memoryGate.reconnectMemory(res, {
+      hubBase: hubInternalBase(),
+      appUrn: (process.env.CI_APP_URN || "").trim(),
+      clientHost: req.headers.host,
+      headers: memoryConnectHeaders(req),
+    });
+    return true;
+  }
   if (requestPath !== MEMORY_DEFER_PATH && requestPath !== MEMORY_SKIP_PATH) return false;
 
   // POST-only + anti-CSWSH token carried in the body (byte-safe compare).
@@ -871,7 +880,10 @@ const server = http.createServer(async (req, res) => {
   // Serve terminal page at /terminal (CI marketplace app manifest points here)
   if (requestPath === "/terminal") {
     res.writeHead(200, { "Content-Type": "text/html" });
-    res.end(TERMINAL_HTML.replace("__SETUP_TOKEN__", SETUP_TOKEN));
+    const reconnect = process.env.CI_APP_URN && hubInternalBase()
+      ? '<a class="companion-link" href="/__ci_memory/reconnect" target="_blank" rel="noopener noreferrer">Reconnect Memory</a>'
+      : "";
+    res.end(TERMINAL_HTML.replace("<!-- reconnect-memory -->", reconnect).replace("__SETUP_TOKEN__", SETUP_TOKEN));
     return;
   }
 

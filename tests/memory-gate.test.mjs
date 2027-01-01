@@ -255,3 +255,66 @@ describe("safeHttpUrl", () => {
     assert.equal(safeHttpUrl("https://user:pass@evil.com/"), null);
   });
 });
+
+describe("manual Memory repair", () => {
+  async function reconnect(state, overrides = {}) {
+    let observed;
+    const reply = {
+      writeHead(status, headers) { this.status = status; this.headers = headers; },
+      end(text) { this.text = text; },
+    };
+    await require("../memory-gate.cjs").reconnectMemory(reply, {
+      hubBase: "http://hub",
+      appUrn: "agent:market",
+      clientHost: "agent.local",
+      headers: { Authorization: "Bearer secret", "x-ci-user": "signed" },
+      fetchState: async (url, options) => {
+        observed = { url, options };
+        return { ok: true, json: async () => state };
+      },
+      ...overrides,
+    });
+    return { ...reply, observed };
+  }
+
+  test("a deliberate click recovers a skipped or stale connection through Hub consent", async () => {
+    const connectUrlLocal = "http://hub.local/api/memory-connect/start?app=agent%3Amarket";
+    for (const state of ["unconfigured", "skipped", "connected"]) {
+      const result = await reconnect({ state, connectedByOther: false, connectUrlLocal });
+      assert.equal(result.status, 303);
+      assert.equal(result.headers.Location, connectUrlLocal);
+      assert.equal(result.headers["Cache-Control"], "no-store");
+      assert.equal(result.observed.url.pathname, "/api/memory-connect/apps/agent%3Amarket/state");
+      assert.equal(result.observed.url.searchParams.get("clientHost"), "agent.local");
+      assert.equal(result.observed.options.headers.Authorization, "Bearer secret");
+      assert.equal(result.observed.options.headers["x-ci-user"], "signed");
+      assert.equal(result.observed.options.redirect, "error");
+      assert.doesNotMatch(JSON.stringify(result.headers), /secret|signed/);
+    }
+  });
+
+  test("leaves manual or another person's connection alone", async () => {
+    for (const details of [{ state: "manual" }, { state: "skipped", connectedByOther: true }]) {
+      const reply = await reconnect({ ...details, connectUrl: "https://hub/start" });
+      assert.equal(reply.status, 409);
+      assert.equal(reply.headers.Location, undefined);
+      assert.match(reply.text, /Hub/);
+    }
+  });
+
+  test("a different app's consent URL is never used", async () => {
+    const reply = await reconnect({ state: "skipped", connectUrl: "https://hub/api/memory-connect/start?app=other" });
+    assert.equal(reply.status, 503);
+    assert.equal(reply.headers.Location, undefined);
+  });
+
+  test("no unsafe fallback on missing settings, network failure or unusable launcher", async () => {
+    for (const options of [{}, { hubBase: "" }, { fetchState: async () => { throw new Error("secret"); } }]) {
+      const reply = await reconnect({ state: "unconfigured", connectUrl: "javascript:evil()" }, options);
+      assert.equal(reply.status, 503);
+      assert.equal(reply.headers.Location, undefined);
+      assert.match(reply.text, /Hub/);
+      assert.doesNotMatch(reply.text, /secret|evil/);
+    }
+  });
+});
