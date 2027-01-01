@@ -1,0 +1,71 @@
+version: 1
+
+# Bundles make the reviewed MCP set portable without enabling every tool in
+# every client. A client may select one or more bundles locally.
+policy:
+  default_bundle: core
+  remote_servers_disabled_by_default: true
+  mutations_require_approval: true
+  device_control_requires_explicit_target: true
+
+bundles:
+  core:
+    description: Shared workspace context and read-oriented Companion services
+    servers: [companion-hub, companion-memory, ci-engineering]
+    clients: [claude, codex, hermes, openclaw, opencode, vscode]
+  development:
+    description: Core development, documentation, browser, and GitHub tools
+    extends: [core]
+    servers: [ci-common, markitdown, playwright, github]
+    clients: [claude, codex, opencode, vscode]
+  marketing:
+    description: Brand Studio to CI-Common to CI-Engineering to Metricool
+    extends: [core]
+    servers: [ci-brand-studio, ci-common, metricool]
+    clients: [claude, codex, hermes, opencode, vscode]
+  mobile:
+    description: Explicitly enabled Android device-control workflow
+    servers: [android-remote-control]
+    clients: [claude, codex, opencode, vscode]
+    high_risk: true
+  operator-readonly:
+    description: Read-only Companion Hub control room for CEO, support, and launch readiness
+    extends: [core]
+    servers: [companion-hub]
+    clients: [claude, codex, hermes, openclaw, opencode, vscode, aider-desk, pi, antigravity]
+    credentials: [companion-hub, companion-hub-qa, companion-hub-inference, companion-hub-fleet-qa]
+  platform-qa:
+    description: Explicit CI-Engineering fleet-qa control for Companion Hub platform and marketplace validation
+    extends: [core]
+    servers: [ci-engineering]
+    clients: [claude, codex, hermes, openclaw, opencode, vscode, aider-desk, pi, antigravity]
+    credentials: [companion-hub-fleet-qa]
+    high_risk: true
+    requires: [explicit_target_or_all, preflight_before_apps, explicit_confirmation_for_apps, post_run_evidence]
+  operator-admin:
+    description: Explicitly approved Hub administration after a read-only preflight
+    extends: [operator-readonly]
+    servers: [companion-hub]
+    clients: [claude, codex, hermes, openclaw, opencode, vscode]
+    credentials: [companion-hub]
+    high_risk: true
+    requires: [named_target, backup_or_rollback, explicit_confirmation, post_change_probe]
+  deployment-admin:
+    description: Explicitly approved Cloudflare or Companion Hub deployment workflow
+    extends: [operator-readonly]
+    clients: [claude, codex, hermes, openclaw, opencode, vscode, aider-desk, pi, antigravity]
+    credentials: [cloudflare]
+    high_risk: true
+    requires: [named_target, dry_run_or_preflight, explicit_confirmation, post_deploy_probe]
+
+client_defaults:
+  claude: [core]
+  codex: [core]
+  hermes: []
+  openclaw: [core]
+  opencode: [core]
+  vscode: [development]
+  aider-desk: []
+  pi: []
+  antigravity: []
+  chatgpt: []
