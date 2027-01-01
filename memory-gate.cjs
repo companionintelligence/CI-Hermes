@@ -163,7 +163,44 @@ function buildStateUrl(hubBase, appUrn, clientHost) {
   return url;
 }
 
+/**
+ * Explicit retry even after a dismissal or a stale key. The Hub still authenticates
+ * the browser and obtains consent. Never forward user-supplied next links or
+ * display the server's credentials, address or error body in the failure page.
+ */
+async function reconnectMemory(res, { hubBase, appUrn, clientHost, headers, fetchState = fetch }) {
+  const common = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
+  const unavailable = (status, text) => {
+    res.writeHead(status, { ...common, "Content-Type": "text/plain; charset=utf-8" });
+    res.end(text);
+  };
+  const retry = () => unavailable(503, "Open this app in Companion Hub. Check that Companion Memory is running and reachable, then try Connect Memory.");
+  if (!hubBase || !appUrn) return retry();
+
+  try {
+    const response = await fetchState(buildStateUrl(hubBase, appUrn, clientHost), {
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return retry();
+    const state = await response.json();
+    if (state.connectedByOther || state.state === "manual") {
+      return unavailable(409, "This app already has a separate connection. Review it in Companion Hub before changing it.");
+    }
+    const launcher = selectLauncher(state);
+    if (!launcher || !["unconfigured", "skipped", "connected"].includes(state.state)) return retry();
+    const target = new URL(launcher);
+    if (target.pathname !== "/api/memory-connect/start" || target.searchParams.get("app") !== appUrn) return retry();
+    res.writeHead(303, { ...common, Location: launcher });
+    res.end();
+  } catch {
+    retry();
+  }
+}
+
 module.exports = {
+  reconnectMemory,
   buildStateUrl,
   forwardAuthHeaders,
   launcherWithNext,

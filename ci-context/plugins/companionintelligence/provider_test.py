@@ -836,6 +836,28 @@ class LiveRecallTests(unittest.TestCase):
         provider.queue_prefetch("q")
         self.assertEqual(client.recall_calls, 0)
 
+    def test_session_switch_during_live_request_cannot_publish_old_evidence(self):
+        client = _MockClient()
+        provider = _provider_with_client(client)
+
+        def switch(query):
+            provider.on_session_switch("s2", reset=True)
+            return {"block": "private", "resultCount": 1}
+
+        with mock.patch.object(client, "recall", side_effect=switch):
+            self.assertEqual(provider.prefetch("rehearsal"), "")
+        self.assertIsNone(provider.recall_status())
+        self.assertEqual(provider.prefetch("rehearsal"), "RECALL")
+
+    def test_reinitializing_with_another_account_drops_same_turn_retry(self):
+        provider = _provider_with_client(_MockClient())
+        self.assertEqual(provider.prefetch("rehearsal"), "RECALL")
+        with mock.patch.object(ci, "_load_config", return_value={"url": "http://ci", "token": "new"}):
+            provider.initialize("s2")
+        provider._client = _MockClient()
+        provider._client.recall_response = {"block": "Friday", "resultCount": 1}
+        self.assertEqual(provider.prefetch("rehearsal"), "Friday")
+
     def test_the_same_message_twice_searches_once(self):
         client = _MockClient()
         provider = _provider_with_client(client)
@@ -987,6 +1009,19 @@ class QueuedRecallTests(unittest.TestCase):
         self.assertEqual(client.recall_queries, ["previous turn"])
         self.assertEqual(provider.recall_status().count, 3)
 
+    def test_a_queued_answer_is_consumed_only_once(self):
+        provider = _provider_with_client(_MockClient())
+        provider.queue_prefetch("previous turn")
+        self.assertEqual(provider.prefetch("next turn"), "RECALL")
+        self.assertEqual(provider.prefetch("later turn"), "")
+        self.assertIsNone(provider.recall_status())
+
+    def test_reset_discards_the_previous_sessions_queued_result(self):
+        provider = _provider_with_client(_MockClient())
+        provider.queue_prefetch("previous turn")
+        provider.on_session_switch("s2", reset=True)
+        self.assertEqual(provider.prefetch("new session"), "")
+
     def test_nothing_queued_means_nothing_injected(self):
         client = _MockClient()
         provider = _provider_with_client(client)
@@ -1088,13 +1123,14 @@ class SessionSwitchTests(unittest.TestCase):
         provider.prefetch("hello there")
         self.assertEqual(client.recall_calls, 2, "a new conversation searches afresh")
 
-    def test_a_plain_switch_keeps_the_last_recall(self):
+    def test_a_resume_cannot_reuse_another_conversations_last_recall(self):
         client = _MockClient()
         provider = _provider_with_client(client)
         provider.prefetch("hello there")
         provider.on_session_switch("s2")
-        provider.prefetch("hello there")
-        self.assertEqual(client.recall_calls, 1)
+        client.recall_response = {"block": "", "resultCount": 0}
+        self.assertEqual(provider.prefetch("hello there"), "")
+        self.assertEqual(client.recall_calls, 2)
 
     def test_blank_or_unchanged_ids_are_ignored(self):
         client = _MockClient()

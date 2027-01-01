@@ -103,6 +103,8 @@ touching the Hermes terminal:
 
    You do **not** need to enable anything on the Hermes **`/plugins`** page. Memory providers are activated by `memory.provider` alone; that page is the general plugin loader, which will keep listing `companionintelligence` as *not enabled* — a look, not a missed step (see the [plugin README](ci-context/plugins/companionintelligence/README.md#install)).
 
+If a Hub-managed connection stops working, open `/terminal` and select **Reconnect Memory**. The Hub starts its normal approval flow, even if you previously dismissed the prompt. If another person owns the connection or the key was configured manually, review it in the Hub before changing it. A conversation change triggers a fresh search, so ask again to see corrected evidence.
+
 > **Tip:** While in CLI mode you can also run other admin commands such as
 > `hermes model` and `hermes doctor`. Press `Ctrl+D` from chat any time you need
 > the shell.
@@ -296,3 +298,5 @@ The standalone memory provider can run without Hub MCP; Hub tools and Hub infere
 Companion Hermes is free and public under the [PolyForm Noncommercial License 1.0.0](LICENSE). See the [License FAQ](docs/License-FAQ.md) for common questions.
 
 The upstream [Hermes Agent](https://github.com/NousResearch/hermes-agent) that this wrapper builds on is a separate project, licensed by Nous Research under the MIT License; that license continues to apply to upstream code. See [NOTICE.md](NOTICE.md).
+
+The `memory-connect-gate` check and [manual repair tests](tests/memory-gate.test.mjs) cover the connection choices. The [provider tests](ci-context/plugins/companionintelligence/provider_test.py) cover recall across conversations and account changes.

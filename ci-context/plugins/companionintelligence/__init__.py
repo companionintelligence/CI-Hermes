@@ -22,6 +22,8 @@ Config (set by `hermes memory setup` or environment):
 
 from __future__ import annotations
 
+from concurrent.futures import Future, TimeoutError as FutureTimeout
+
 import ipaddress
 import json
 import logging
@@ -524,10 +526,8 @@ class CompanionIntelligenceProvider(MemoryProvider):
         self._agent_context = ""
         self._write_enabled = True
         self._sync_thread: Optional[threading.Thread] = None
-        # Prefetch state — reset each turn by queue_prefetch (legacy queued path)
-        self._prefetch_event: Optional[threading.Event] = None
-        self._prefetch_result: Optional[str] = None
-        self._prefetch_count: Optional[int] = None
+        # Each queued operation owns its result. A late worker cannot fill the next slot.
+        self._queued_recall: Optional[Future] = None
         # What the last prefetch injected, for recall_status(). A count of None
         # means "nothing injected"; 0 means content without a discrete count.
         self._last_recall_count: Optional[int] = None
@@ -751,7 +751,14 @@ class CompanionIntelligenceProvider(MemoryProvider):
     # Lifecycle
     # ---------------------------------------------------------------------------
 
+    def _reset_recall(self) -> None:
+        self._queued_recall = None
+        self._recall_turn = None
+        self._recall_retry = None
+        self._last_recall_count = None
+
     def initialize(self, session_id: str, **kwargs) -> None:
+        self._reset_recall()
         cfg = _load_config()
         # Accept session_key as a fallback so a runtime that reports the id under
         # that name still tags turns correctly (matches CI-OpenClaw's handling).
@@ -783,20 +790,18 @@ class CompanionIntelligenceProvider(MemoryProvider):
         /branch, compression). Follow it, so the end-of-session flush, compaction
         flushes and memory-write mirrors land in the right CI-Server session instead
         of the one this provider was initialised with. sync_turn already receives
-        the current id per call. ``reset`` is a genuinely new conversation: forget
-        the last recall so the same first message is searched afresh."""
+        the current id per call. A resume may reuse a turn number and prompt,
+        but must still check current access and any intervening corrections."""
         del parent_session_id, kwargs
         new_id = str(new_session_id or "").strip()
-        if not new_id or new_id == self._session_id:
+        if not new_id or (new_id == self._session_id and not reset):
             return
         # Let a sync still in flight for the old session finish where it belongs.
         if self._sync_thread and self._sync_thread.is_alive():
             self._sync_thread.join(timeout=5.0)
         logger.debug("CI-Server provider: session %s -> %s (reset=%s)", self._session_id, new_id, reset)
         self._session_id = new_id
-        if reset:
-            self._recall_turn = None
-            self._recall_retry = None
+        self._reset_recall()
 
     def on_turn_start(self, turn_number: int, message: str, **kwargs) -> None:
         """Hermes calls this before prefetch, even if the last turn's sync is still queued."""
@@ -859,10 +864,11 @@ class CompanionIntelligenceProvider(MemoryProvider):
     def _recall_sync(self) -> bool:
         return _feature_enabled("CI_MEMORY_RECALL_SYNC")
 
-    def _do_recall(self, query: str):
+    @staticmethod
+    def _do_recall(client: _CIClient, query: str):
         """One recall round-trip → ``(block, count)``; ``("", None)`` on failure."""
         try:
-            resp = self._client.recall(query)
+            resp = client.recall(query)
         except Exception as exc:
             logger.debug("CI-Server recall failed: %s", exc)
             return "", None
@@ -887,15 +893,12 @@ class CompanionIntelligenceProvider(MemoryProvider):
         if not self._client or not _feature_enabled("CI_MEMORY_RECALL_ENABLED") or self._recall_sync():
             return
 
-        self._prefetch_result = None
-        self._prefetch_count = None
-        self._prefetch_event = threading.Event()
+        client = self._client
+        queued = Future()
+        self._queued_recall = queued
 
         def _run() -> None:
-            try:
-                self._prefetch_result, self._prefetch_count = self._do_recall(query)
-            finally:
-                self._prefetch_event.set()
+            queued.set_result(self._do_recall(client, query))
 
         t = threading.Thread(target=_run, daemon=True, name="ci-prefetch")
         t.start()
@@ -919,12 +922,21 @@ class CompanionIntelligenceProvider(MemoryProvider):
         if not self._client or not _feature_enabled("CI_MEMORY_RECALL_ENABLED"):
             return ""
 
+        client = self._client
+        session = self._session_id
+        turn = self._recall_turn
         if not self._recall_sync():
-            if self._prefetch_event is None:
+            queued = self._queued_recall
+            if queued is None:
                 return ""
-            self._prefetch_event.wait(timeout=_PREFETCH_TIMEOUT)
-            block = self._prefetch_result or ""
-            self._last_recall_count = self._prefetch_count if block else None
+            try:
+                block, count = queued.result(timeout=_PREFETCH_TIMEOUT)
+            except FutureTimeout:
+                block, count = "", None
+            if queued is not self._queued_recall:
+                return ""
+            self._queued_recall = None
+            self._last_recall_count = count if block else None
             return block
 
         query = (query or "").strip()
@@ -940,13 +952,15 @@ class CompanionIntelligenceProvider(MemoryProvider):
 
         def _run() -> None:
             try:
-                box["block"], box["count"] = self._do_recall(query)
+                box["block"], box["count"] = self._do_recall(client, query)
             finally:
                 done.set()
 
         threading.Thread(target=_run, daemon=True, name="ci-recall").start()
         if not done.wait(timeout=_RECALL_TIMEOUT):
             logger.warning("CI-Server recall took over %.1fs; this turn goes without it", _RECALL_TIMEOUT)
+            return ""
+        if client is not self._client or session != self._session_id or turn != self._recall_turn:
             return ""
         block = box.get("block") or ""
         if not block:
